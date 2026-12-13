@@ -2,6 +2,9 @@ name: Build and Release APK
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - 'v*'
   workflow_dispatch:
@@ -20,6 +23,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-release:
     name: Build Max View APK & Publish Release
@@ -37,18 +44,27 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Resolve release tag
+      - name: Resolve release metadata
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          else
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             TAG="${{ inputs.tag }}"
+            RELEASE_NAME="Max View ${TAG}"
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            RELEASE_NAME="Max View ${TAG}"
+          else
+            TAG="latest"
+            RELEASE_NAME="Max View Latest"
           fi
           echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_NAME=${RELEASE_NAME}" >> "$GITHUB_ENV"
 
       - name: Accept Android SDK licenses
         run: |
+          set +o pipefail
           if [[ -n "${ANDROID_HOME:-}" && -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]]; then
             yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
@@ -68,7 +84,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [[ -f debug.keystore.base64 ]]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           else
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -82,7 +98,7 @@ jobs:
           fi
 
           if [[ -n "${KEYSTORE_BASE64}" && -n "${STORE_PASSWORD}" && -n "${KEY_PASSWORD}" ]]; then
-            echo "${KEYSTORE_BASE64}" | base64 -d > my-upload-key.jks
+            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
             echo "BUILD_VARIANT=release" >> "$GITHUB_ENV"
           else
             echo "BUILD_VARIANT=debug" >> "$GITHUB_ENV"
@@ -94,19 +110,25 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          chmod +x ./gradlew
           mkdir -p dist
+          if [[ -f ./gradlew && -f gradle/wrapper/gradle-wrapper.jar ]]; then
+            chmod +x ./gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
 
           if [[ "${BUILD_VARIANT}" == "release" ]]; then
-            ./gradlew :app:assembleRelease --no-daemon
+            ${GRADLE_CMD} :app:assembleRelease --no-daemon
             APK_SRC="app/build/outputs/apk/release/app-release.apk"
-            cp "${APK_SRC}" "dist/MaxView-${RELEASE_TAG}-release.apk"
-            cp "${APK_SRC}" "dist/MaxView-latest.apk"
           else
-            ./gradlew :app:assembleDebug --no-daemon
+            ${GRADLE_CMD} :app:assembleDebug --no-daemon
             APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+
+          cp "${APK_SRC}" "dist/MaxView-latest.apk"
+          if [[ "${RELEASE_TAG}" != "latest" ]]; then
             cp "${APK_SRC}" "dist/MaxView-${RELEASE_TAG}.apk"
-            cp "${APK_SRC}" "dist/MaxView-latest.apk"
           fi
 
       - name: Clean up temporary secrets
@@ -124,13 +146,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: Max View ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_NAME }}
           prerelease: ${{ inputs.prerelease || false }}
+          make_latest: true
           generate_release_notes: true
           body: |
             ## Max View Android APK (${{ env.RELEASE_TAG }})
 
-            Download **`MaxView-latest.apk`** (or the versioned APK below) to install **Max View** on your Android device (Android 7.0+ / API 24+).
+            Download **`MaxView-latest.apk`** below to install **Max View** on your Android device (Android 7.0+ / API 24+).
 
             - **Build type:** `${{ env.BUILD_VARIANT }}`
             - **Installation:** Download the `.apk` file on your phone and open it to install (allow *Install unknown apps* if prompted).

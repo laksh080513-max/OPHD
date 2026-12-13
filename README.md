@@ -12,14 +12,14 @@ Download the latest installable Android APK from the **Releases** section of thi
 
 ## Publishing an APK Release on GitHub
 
-This repository includes an automated GitHub Actions workflow (`.github/workflows/release-apk.yml`) that builds the Android APK and attaches it to a GitHub Release.
+This repository includes an automated GitHub Actions workflow (`.github/workflows/release-apk.yml`) that builds the Android APK and attaches it to a GitHub Release automatically.
 
-### Option 1: One-click release in GitHub Actions
-1. Open the **Actions** tab on your GitHub repository.
-2. Select **Build and Release APK**.
-3. Click **Run workflow**, enter a version tag (for example `v1.0.0`), and click **Run workflow**.
+### Automatic on Push
+- Pushing to `main` (or `master`) automatically builds the APK and updates the **`latest`** GitHub Release with **`MaxView-latest.apk`**.
 
-### Option 2: Push a version tag
+### Versioned Releases
+1. Open the **Actions** tab → **Build and Release APK** → **Run workflow** and enter a version tag (e.g. `v1.0.0`), **or**
+2. Push a tag:
 ```bash
 git tag v1.0.0
 git push origin v1.0.0

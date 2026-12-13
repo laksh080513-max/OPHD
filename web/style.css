@@ -76,6 +76,35 @@ body {
     color: var(--text-muted);
 }
 
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.apk-download-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background-color: var(--price-up);
+    color: var(--bg-midnight);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 7px 14px;
+    border-radius: 6px;
+    transition: opacity 0.2s, transform 0.15s;
+}
+
+.apk-download-btn:hover {
+    opacity: 0.92;
+    transform: translateY(-1px);
+}
+
+.apk-download-btn .material-icons-outlined {
+    font-size: 16px;
+}
+
 .sync-status {
     display: flex;
     align-items: center;

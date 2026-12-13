@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TradeView - Web Terminal</title>
+    <title>Max View - Web Terminal</title>
     <link rel="stylesheet" href="style.css">
     <!-- Google Fonts & Icons -->
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -14,16 +14,22 @@
         <div class="logo-container">
             <span class="material-icons-outlined logo-icon">trending_up</span>
             <div class="logo-text">
-                <h1>TradeView <span class="badge">WEB PRO</span></h1>
+                <h1>Max View <span class="badge">PRO</span></h1>
                 <p>Interactive Multi-Market Terminal</p>
             </div>
         </div>
-        <div class="sync-status">
-            <span class="status-dot pulsing"></span>
-            <span id="sync-text">Loading markets...</span>
-            <button id="refresh-btn" class="btn-icon">
-                <span class="material-icons-outlined">refresh</span>
-            </button>
+        <div class="header-actions">
+            <a id="apk-download-btn" class="apk-download-btn" href="../app-release.apk" download="MaxView-latest.apk">
+                <span class="material-icons-outlined">android</span>
+                <span>Download APK</span>
+            </a>
+            <div class="sync-status">
+                <span class="status-dot pulsing"></span>
+                <span id="sync-text">Loading markets...</span>
+                <button id="refresh-btn" class="btn-icon">
+                    <span class="material-icons-outlined">refresh</span>
+                </button>
+            </div>
         </div>
     </header>
 
@@ -162,9 +168,26 @@
     </main>
 
     <footer class="app-footer">
-        <p>© 2026 TradeView Interactive Web Terminal. Powered by real-time Yahoo API integrations.</p>
+        <p>© 2026 Max View Interactive Terminal. Powered by real-time market integrations.</p>
     </footer>
 
+    <script>
+        (function () {
+            const btn = document.getElementById('apk-download-btn');
+            if (!btn) return;
+            const host = window.location.hostname;
+            if (host.endsWith('.github.io')) {
+                const owner = host.replace(/\.github\.io$/, '');
+                const repo = window.location.pathname.split('/').filter(Boolean)[0];
+                if (owner && repo) {
+                    btn.href = `https://github.com/${owner}/${repo}/releases/latest/download/MaxView-latest.apk`;
+                    btn.removeAttribute('download');
+                    btn.target = '_blank';
+                    btn.rel = 'noopener noreferrer';
+                }
+            }
+        })();
+    </script>
     <script src="app.js"></script>
 </body>
 </html>

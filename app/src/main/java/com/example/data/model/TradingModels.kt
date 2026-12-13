@@ -15,7 +15,7 @@ data class WatchlistItem(
 @Entity(tableName = "portfolio_state")
 data class PortfolioState(
     @PrimaryKey val id: Int = 1, // Only 1 row ever
-    val cash: Double = 100000.0
+    val cash: Double = 999_999_999_999.0
 )
 
 @Entity(tableName = "positions")

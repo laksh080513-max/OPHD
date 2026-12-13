@@ -1,0 +1,1 @@
+sed -i 's/averageEntryPrice = position?.position?.averageEntryPrice,/averageEntryPrice = position?.position?.averageEntryPrice, callEntryPrice = callPos?.position?.averageEntryPrice, putEntryPrice = putPos?.position?.averageEntryPrice,/g' app/src/main/java/com/example/MainActivity.kt

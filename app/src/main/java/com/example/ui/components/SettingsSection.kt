@@ -11,9 +11,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 
 @Composable
@@ -24,6 +27,7 @@ fun SettingsSection(
         modifier = modifier
             .fillMaxSize()
             .background(BgMidnight)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -41,6 +45,7 @@ fun SettingsSection(
 
         Card(
             colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+            border = BorderStroke(1.dp, BorderNavy),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -77,7 +82,7 @@ fun SettingsSection(
                         placeholder = { Text("e.g. OPDH IS BEST6785", color = Color.Gray, fontSize = 13.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f).height(50.dp),
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 13.sp),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = com.example.ui.theme.TextWhite, fontSize = 13.sp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.Black,
                             unfocusedContainerColor = Color.Black,
@@ -214,7 +219,7 @@ fun SettingsSection(
             ) {
                 Column {
                     Text(
-                        text = "Groww Pro Subscription",
+                        text = "Max View Pro Subscription",
                         color = TextWhite,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold

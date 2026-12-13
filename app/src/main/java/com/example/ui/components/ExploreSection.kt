@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.formatPrice
+import com.example.data.model.getMarketStatus
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.WatchlistItemWithPrice
 
@@ -29,14 +31,22 @@ import com.example.ui.viewmodel.WatchlistItemWithPrice
 fun ExploreSection(
     watchlistItems: List<WatchlistItemWithPrice>,
     livePrices: Map<String, Double>,
+    priceChanges: Map<String, Double> = emptyMap(),
+    priceChangePercents: Map<String, Double> = emptyMap(),
     selectedSymbol: String,
     onSymbolSelect: (String) -> Unit,
     onNavigateToChart: () -> Unit,
+    onStockClick: ((symbol: String, name: String) -> Unit)? = null,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedSector by remember { mutableStateOf<String?>(null) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        onRefresh()
+    }
 
     // Curated Watchlist Folders
     val folders = listOf(
@@ -74,17 +84,18 @@ fun ExploreSection(
         SectorCategory("🚗 Automobile Sector", listOf("NSE:TATAMOTORS", "TSLA"))
     )
 
-    // Helper to get item price & uptick state
-    fun getItemInfo(symbol: String): Pair<Double, Boolean> {
+    // Helper to get item price & change info
+    fun getItemInfo(symbol: String): Triple<Double, Double, Double> {
         val found = watchlistItems.find { it.item.symbol == symbol }
         val price = livePrices[symbol] ?: found?.price ?: 100.0
-        val isUp = found?.isUpTick ?: (Math.random() > 0.5)
-        return Pair(price, isUp)
+        val chgAmt = found?.changeAmount ?: 0.0
+        val chgPct = found?.changePercent ?: 0.0
+        return Triple(price, chgAmt, chgPct)
     }
 
     // Helper to get descriptive name
     fun getSymbolName(symbol: String): String {
-        return watchlistItems.find { it.item.symbol == symbol }?.item?.name ?: symbol.substringAfter("NSE:")
+        return watchlistItems.find { it.item.symbol == symbol }?.item?.name ?: symbol.substringAfter("NSE:").substringAfter("BSE:")
     }
 
     LazyColumn(
@@ -106,47 +117,22 @@ fun ExploreSection(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Explore Markets",
-                        color = Color.White,
+                        color = com.example.ui.theme.TextWhite,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp
+                        fontSize = 20.sp
                     )
                     Text(
                         "Real-time indices, custom folders, and top active assets",
                         color = TextMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    // Search text field
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search stocks, cryptos, commodities...", color = TextMuted, fontSize = 14.sp) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = AccentOrange) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray)
-                                }
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedContainerColor = BgMidnight,
-                            unfocusedContainerColor = BgMidnight,
-                            focusedBorderColor = AccentOrange,
-                            unfocusedBorderColor = BorderNavy
-                        ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("explore_search")
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
             }
         }
 
-        if (searchQuery.isNotEmpty()) {
+        if (false) {
+            // Unused search mode branch
             // --- SEARCH RESULTS MODE ---
             val results = watchlistItems.filter {
                 it.item.symbol.contains(searchQuery, ignoreCase = true) ||
@@ -170,7 +156,7 @@ fun ExploreSection(
                 }
             } else {
                 item {
-                    Text("Search Results", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Search Results", color = com.example.ui.theme.TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
                 items(results) { item ->
                     val curPrice = livePrices[item.item.symbol] ?: item.price
@@ -178,10 +164,15 @@ fun ExploreSection(
                         symbol = item.item.symbol,
                         name = item.item.name,
                         price = curPrice,
-                        isUpTick = item.isUpTick,
+                        changeAmount = item.changeAmount,
+                        changePercent = item.changePercent,
                         onClick = {
-                            onSymbolSelect(item.item.symbol)
-                            onNavigateToChart()
+                            if (onStockClick != null) {
+                                onStockClick(item.item.symbol, item.item.name)
+                            } else {
+                                onSymbolSelect(item.item.symbol)
+                                onNavigateToChart()
+                            }
                         }
                     )
                 }
@@ -189,49 +180,46 @@ fun ExploreSection(
         } else {
             // --- NORMAL EXPLORE MODE ---
 
-            // --- 2. Live Market Indices ---
+            // --- 2. Live Market Indices & Indicators ---
             item {
                 Column {
-                    Text("Live Indices", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Live Indicators & Indices", color = com.example.ui.theme.TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Tap to open chart", color = AccentOrange, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        item {
+                        val liveList = listOf(
+                            Triple("^NSEI", "NIFTY 50", 23485.60),
+                            Triple("^BSESN", "SENSEX", 77140.25),
+                            Triple("^NSEBANK", "BANK NIFTY", 51240.80),
+                            Triple("^NDX", "NASDAQ 100", 19185.40),
+                            Triple("^GSPC", "S&P 500", 5424.10),
+                            Triple("^DJI", "DOW JONES", 40850.20),
+                            Triple("BTCUSD", "BITCOIN", 79620.00)
+                        )
+                        items(liveList) { (sym, name, defPrice) ->
+                            val price = livePrices[sym] ?: defPrice
+                            val chg = priceChanges[sym] ?: (if (sym == "^NDX") -84.20 else if (sym == "^GSPC") 12.85 else if (sym == "^BSESN") 398.15 else 142.30)
+                            val chgPct = priceChangePercents[sym] ?: (if (sym == "^NDX") -0.44 else if (sym == "^GSPC") 0.24 else if (sym == "^BSESN") 0.52 else 0.61)
                             IndexCard(
-                                name = "NIFTY 50",
-                                price = livePrices["NSE:RELIANCE"]?.let { 23500.0 + (it - 2900.0) * 4 } ?: 23485.60,
-                                change = 142.30,
-                                changePercent = 0.61,
-                                isUp = true
-                            )
-                        }
-                        item {
-                            IndexCard(
-                                name = "SENSEX",
-                                price = livePrices["NSE:TCS"]?.let { 77200.0 + (it - 3800.0) * 10 } ?: 77140.25,
-                                change = 398.15,
-                                changePercent = 0.52,
-                                isUp = true
-                            )
-                        }
-                        item {
-                            IndexCard(
-                                name = "NASDAQ 100",
-                                price = livePrices["AAPL"]?.let { 19200.0 + (it - 180.25) * 15 } ?: 19185.40,
-                                change = -84.20,
-                                changePercent = -0.44,
-                                isUp = false
-                            )
-                        }
-                        item {
-                            IndexCard(
-                                name = "S&P 500",
-                                price = livePrices["MSFT"]?.let { 5430.0 + (it - 420.5) * 2 } ?: 5424.10,
-                                change = 12.85,
-                                changePercent = 0.24,
-                                isUp = true
+                                name = name,
+                                symbol = sym,
+                                price = price,
+                                change = kotlin.math.abs(chg),
+                                changePercent = kotlin.math.abs(chgPct),
+                                isUp = chg >= 0,
+                                onClick = {
+                                    onSymbolSelect(sym)
+                                    onNavigateToChart()
+                                }
                             )
                         }
                     }
@@ -240,7 +228,7 @@ fun ExploreSection(
 
             // --- 3. Watchlist Folders ("Folders of your Watchlist") ---
             item {
-                Text("Your Curated Watchlist Folders", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Your Curated Watchlist Folders", color = com.example.ui.theme.TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(modifier = Modifier.height(2.dp))
             }
 
@@ -277,7 +265,7 @@ fun ExploreSection(
                                 Column {
                                     Text(
                                         text = folder.name,
-                                        color = Color.White,
+                                        color = com.example.ui.theme.TextWhite,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp
                                     )
@@ -310,16 +298,21 @@ fun ExploreSection(
                                 Divider(color = BorderNavy, thickness = 1.dp)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 folder.symbols.forEach { sym ->
-                                    val (price, isUp) = getItemInfo(sym)
+                                    val (price, chgAmt, chgPct) = getItemInfo(sym)
                                     val name = getSymbolName(sym)
                                     StockRowItem(
                                         symbol = sym,
                                         name = name,
                                         price = price,
-                                        isUpTick = isUp,
+                                        changeAmount = chgAmt,
+                                        changePercent = chgPct,
                                         onClick = {
-                                            onSymbolSelect(sym)
-                                            onNavigateToChart()
+                                            if (onStockClick != null) {
+                                                onStockClick(sym, name)
+                                            } else {
+                                                onSymbolSelect(sym)
+                                                onNavigateToChart()
+                                            }
                                         }
                                     )
                                 }
@@ -332,7 +325,7 @@ fun ExploreSection(
             // --- 4. Curated Sectors & Top Categories ("Alag Alag") ---
             item {
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Browse by Sector (Alag Alag)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Browse by Sector (Alag Alag)", color = com.example.ui.theme.TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -343,10 +336,10 @@ fun ExploreSection(
                         FilterChip(
                             selected = isSelected,
                             onClick = { selectedSector = if (isSelected) null else sector.name },
-                            label = { Text(sector.name, fontSize = 12.sp, color = if (isSelected) Color.Black else Color.White) },
+                            label = { Text(sector.name, fontSize = 12.sp, color = if (isSelected) Color.Black else com.example.ui.theme.TextWhite) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = SurfaceDark,
-                                labelColor = Color.White,
+                                labelColor = com.example.ui.theme.TextWhite,
                                 selectedContainerColor = AccentOrange,
                                 selectedLabelColor = Color.Black
                             )
@@ -375,16 +368,21 @@ fun ExploreSection(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 matchedSector.symbols.forEach { sym ->
-                                    val (price, isUp) = getItemInfo(sym)
+                                    val (price, chgAmt, chgPct) = getItemInfo(sym)
                                     val name = getSymbolName(sym)
                                     StockRowItem(
                                         symbol = sym,
                                         name = name,
                                         price = price,
-                                        isUpTick = isUp,
+                                        changeAmount = chgAmt,
+                                        changePercent = chgPct,
                                         onClick = {
-                                            onSymbolSelect(sym)
-                                            onNavigateToChart()
+                                            if (onStockClick != null) {
+                                                onStockClick(sym, name)
+                                            } else {
+                                                onSymbolSelect(sym)
+                                                onNavigateToChart()
+                                            }
                                         }
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -398,23 +396,28 @@ fun ExploreSection(
             // --- 5. Top Gainers & Movers (Dynamic Computations) ---
             item {
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Top Gainers & Volatile Assets", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Top Gainers & Volatile Assets", color = com.example.ui.theme.TextWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(modifier = Modifier.height(2.dp))
             }
 
             // Curate top 4 assets currently showing high gains/activity
             val volatileAssets = listOf("NVDA", "NSE:TATAMOTORS", "SOLUSD", "TSLA")
             items(volatileAssets) { sym ->
-                val (price, isUp) = getItemInfo(sym)
+                val (price, chgAmt, chgPct) = getItemInfo(sym)
                 val name = getSymbolName(sym)
                 StockRowItem(
                     symbol = sym,
                     name = name,
                     price = price,
-                    isUpTick = isUp,
+                    changeAmount = chgAmt,
+                    changePercent = chgPct,
                     onClick = {
-                        onSymbolSelect(sym)
-                        onNavigateToChart()
+                        if (onStockClick != null) {
+                            onStockClick(sym, name)
+                        } else {
+                            onSymbolSelect(sym)
+                            onNavigateToChart()
+                        }
                     }
                 )
             }
@@ -429,37 +432,88 @@ fun ExploreSection(
 @Composable
 fun IndexCard(
     name: String,
+    symbol: String = "",
     price: Double,
     change: Double,
     changePercent: Double,
-    isUp: Boolean
+    isUp: Boolean,
+    onClick: () -> Unit = {}
 ) {
+    val isIndian = name.contains("NIFTY") || name.contains("SENSEX")
+    val cur = if (isIndian) "₹" else "$"
+    val twoLetter = com.example.data.model.getTwoLetterStockCode(symbol, name)
+
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, BorderNavy),
         modifier = Modifier
-            .width(135.dp)
+            .width(140.dp)
             .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .testTag("live_indicator_${name.replace(" ", "_")}")
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    name,
+                    color = com.example.ui.theme.TextWhite,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+                Box(
+                    modifier = Modifier
+                        .background(AccentOrange.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        twoLetter,
+                        color = AccentOrange,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = String.format("%,.2f", price),
-                color = Color.White,
+                text = "$cur${String.format("%,.2f", price)}",
+                color = com.example.ui.theme.TextWhite,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
             )
             Spacer(modifier = Modifier.height(4.dp))
-            val sign = if (isUp) "+" else ""
+            val sign = if (isUp) "+" else "-"
             val color = if (isUp) BullGreen else BearRed
             Text(
-                text = "$sign${String.format("%.2f", change)} ($sign${String.format("%.2f", changePercent)}%)",
+                text = "$sign$cur${String.format("%,.2f", change)} ($sign${String.format("%.2f", changePercent)}%)",
                 color = color,
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.sp
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ShowChart,
+                    contentDescription = "Open Chart",
+                    tint = AccentOrange,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    "Open Chart",
+                    color = AccentOrange,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }
@@ -469,7 +523,8 @@ fun StockRowItem(
     symbol: String,
     name: String,
     price: Double,
-    isUpTick: Boolean,
+    changeAmount: Double? = null,
+    changePercent: Double? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -490,15 +545,15 @@ fun StockRowItem(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = symbol.removePrefix("NSE:"),
-                        color = Color.White,
+                        text = symbol.removePrefix("NSE:").removePrefix("BSE:"),
+                        color = com.example.ui.theme.TextWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
                     Box(
                         modifier = Modifier
                             .background(
-                                if (symbol.startsWith("NSE:")) Color(0xFF1E88E5).copy(alpha = 0.15f)
+                                if (symbol.startsWith("NSE:") || symbol.startsWith("BSE:")) Color(0xFF1E88E5).copy(alpha = 0.15f)
                                 else if (symbol.contains("USD")) Color(0xFF8E24AA).copy(alpha = 0.15f)
                                 else Color(0xFF43A047).copy(alpha = 0.15f),
                                 RoundedCornerShape(4.dp)
@@ -506,8 +561,8 @@ fun StockRowItem(
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (symbol.startsWith("NSE:")) "NSE" else if (symbol.contains("USD")) "Crypto" else "US Stock",
-                            color = if (symbol.startsWith("NSE:")) Color(0xFF90CAF9) else if (symbol.contains("USD")) Color(0xFFE1BEE7) else Color(0xFFA5D6A7),
+                            text = if (symbol.startsWith("BSE:")) "BSE" else if (symbol.startsWith("NSE:")) "NSE" else if (symbol.contains("USD")) "Crypto" else "US Stock",
+                            color = if (symbol.startsWith("NSE:") || symbol.startsWith("BSE:")) Color(0xFF90CAF9) else if (symbol.contains("USD")) Color(0xFFE1BEE7) else Color(0xFFA5D6A7),
                             fontSize = 8.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -526,29 +581,48 @@ fun StockRowItem(
                 modifier = Modifier.padding(end = 6.dp)
             ) {
                 Text(
-                    text = if (price > 1000.0) String.format("%,.2f", price) else String.format("%.2f", price),
-                    color = Color.White,
+                    text = price.formatPrice(symbol),
+                    color = com.example.ui.theme.TextWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    val color = if (isUpTick) BullGreen else BearRed
-                    val icon = if (isUpTick) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(12.dp)
-                    )
+                if (changeAmount != null && changePercent != null) {
+                    val pointed = com.example.data.model.formatPointedChange(symbol, changeAmount, changePercent)
+                    val isPos = changeAmount >= 0.0
                     Text(
-                        text = if (isUpTick) "+0.78%" else "-0.65%",
-                        color = color,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp
+                        text = pointed,
+                        color = if (isPos) BullGreen else BearRed,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp
                     )
+                } else {
+                    val status = getMarketStatus(symbol)
+                    if (status.isOpen) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(BullGreen)
+                            )
+                            Text(
+                                text = "LIVE",
+                                color = BullGreen,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Closed",
+                            color = Color.Gray,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 10.sp
+                        )
+                    }
                 }
             }
 

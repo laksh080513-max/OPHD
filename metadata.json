@@ -1,6 +1,6 @@
 {
   "name": "Max View",
-  "description": "A dark mode clone of the Groww app featuring interactive financial charting, Max View, portfolio management, and a clean modern UI with brand green accents.",
+  "description": "Native dark-mode trading and charting terminal featuring real-time candlesticks, market screener, AI stock intelligence, and paper portfolio management.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -8,13 +8,14 @@ import com.example.data.model.*
 import com.example.data.repository.TradeRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 class TradingViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
-    private val repository = TradeRepository(db.tradingDao())
+    val repository = TradeRepository(db.tradingDao())
 
     // Selection States
     private val _selectedSymbol = MutableStateFlow("BTCUSD")
@@ -26,6 +27,15 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
     // Live Candlestick State for the active chart
     private val _candles = MutableStateFlow<List<CandlePoint>>(emptyList())
     val candles: StateFlow<List<CandlePoint>> = _candles.asStateFlow()
+
+    private val _isCandlesLoading = MutableStateFlow(false)
+    val isCandlesLoading: StateFlow<Boolean> = _isCandlesLoading.asStateFlow()
+
+    private val _candlesError = MutableStateFlow<String?>(null)
+    val candlesError: StateFlow<String?> = _candlesError.asStateFlow()
+
+    private val _news = MutableStateFlow<List<com.example.data.model.NewsItem>>(emptyList())
+    val news: StateFlow<List<com.example.data.model.NewsItem>> = _news.asStateFlow()
 
     // Indicators toggles
     private val _showSMA = MutableStateFlow(true)
@@ -77,17 +87,26 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
     private val _crosshairPoint = MutableStateFlow<CandlePoint?>(null)
     val crosshairPoint: StateFlow<CandlePoint?> = _crosshairPoint.asStateFlow()
 
-    // Watchlist Flow combined with live price ticks
+    // Watchlist Flow combined with live real prices and daily change
     val watchlist: StateFlow<List<WatchlistItemWithPrice>> = combine(
         repository.getWatchlist(),
         repository.livePricesFlow,
-        repository.priceDirectionsFlow
-    ) { items, livePrices, directions ->
+        repository.priceDirectionsFlow,
+        repository.priceChangesFlow,
+        repository.priceChangePercentsFlow
+    ) { items, livePrices, directions, changes, changePercents ->
         items.map { item ->
+            val sym = item.symbol
+            val price = livePrices[sym] ?: item.initialPrice
+            val isUp = directions[sym] ?: true
+            val chg = changes[sym] ?: 0.0
+            val chgPct = changePercents[sym] ?: 0.0
             WatchlistItemWithPrice(
                 item = item,
-                price = livePrices[item.symbol] ?: item.initialPrice,
-                isUpTick = directions[item.symbol] ?: true
+                price = price,
+                isUpTick = isUp,
+                changeAmount = chg,
+                changePercent = chgPct
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -97,6 +116,9 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val livePrices: StateFlow<Map<String, Double>> = repository.livePricesFlow
+    val priceDirections: StateFlow<Map<String, Boolean>> = repository.priceDirectionsFlow
+    val priceChanges: StateFlow<Map<String, Double>> = repository.priceChangesFlow
+    val priceChangePercents: StateFlow<Map<String, Double>> = repository.priceChangePercentsFlow
 
     // Positions merged with live prices for dynamic valuations
     val positions: StateFlow<List<PositionWithValuation>> = combine(
@@ -104,9 +126,13 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
         repository.livePricesFlow
     ) { openPositions, prices ->
         openPositions.map { pos ->
-            val curPrice = prices[pos.symbol] ?: pos.averageEntryPrice
-            val unrealizedPL = (curPrice - pos.averageEntryPrice) * pos.shares
-            val percentChange = ((curPrice - pos.averageEntryPrice) / pos.averageEntryPrice) * 100.0
+            val isPut = pos.symbol.endsWith("-PUT")
+            val baseSymbol = pos.symbol.removeSuffix("-PUT").removeSuffix("-CALL")
+            val curPrice = prices[baseSymbol] ?: pos.averageEntryPrice
+            val plDiff = if (isPut) (pos.averageEntryPrice - curPrice) else (curPrice - pos.averageEntryPrice)
+            val unrealizedPL = plDiff * pos.shares
+            val percentChange = if (pos.averageEntryPrice > 0) (plDiff / pos.averageEntryPrice) * 100.0 else 0.0
+            
             PositionWithValuation(
                 position = pos,
                 currentPrice = curPrice,
@@ -133,9 +159,9 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
         val cash = profile?.cash ?: 100000.0
         val holdingsValue = holdings.sumOf { it.sharesValuation }
         val totalEquity = cash + holdingsValue
-        val totalCost = holdings.sumOf { it.position.shares * it.position.averageEntryPrice }
-        val overallPL = totalEquity - 100000.0 // Assuming initial start was 100k
-        val overallPLPercent = (overallPL / 100000.0) * 100.0
+        val overallPL = totalEquity - 100000.0 // True overall PL is current equity minus starting cash
+        val investedValue = holdings.sumOf { it.position.averageEntryPrice * it.position.shares }
+        val overallPLPercent = if (100000.0 > 0.0) (overallPL / 100000.0) * 100.0 else 0.0
 
         PortfolioSummaryState(
             cash = cash,
@@ -151,16 +177,37 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
     val notification: SharedFlow<String> = _notification.asSharedFlow()
 
     // Background jobs
-    private var simulatorJob: Job? = null
+    private var syncJob: Job? = null
+    private var candleJob: Job? = null
+    private var secondTickerJob: Job? = null
+
+    private val _lastSyncTime = MutableStateFlow<Long>(0L)
+    val lastSyncTime: StateFlow<Long> = _lastSyncTime.asStateFlow()
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     init {
         viewModelScope.launch {
-            // First run setups
+            // First run database setups
             repository.initializeDatabaseIfNeeded()
+            
+            // Track market indices for Explore Section
+            repository.ensureLivePrice("^NSEI")
+            repository.ensureLivePrice("^BSESN")
+            repository.ensureLivePrice("^NSEBANK")
+            repository.ensureLivePrice("^NDX")
+            repository.ensureLivePrice("^GSPC")
+            repository.ensureLivePrice("^DJI")
+
             // Pull base candles for default selection
             loadBaseCandles(_selectedSymbol.value, _selectedTimeframe.value)
-            // Start background ticks
-            startTickSimulation()
+            // Load news
+            loadNews(_selectedSymbol.value)
+            // Start 30-second silent periodic API update
+            startPeriodicSync()
+            // Start continuous 1-second live ticker update for Explore section & market watch
+            startOneSecondLiveUpdates()
         }
 
         // Listen for price updates to update the active candle on chart and check Stop Loss/Take Profit
@@ -168,7 +215,7 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
             repository.livePricesFlow.collect { prices ->
                 val activeSym = _selectedSymbol.value
                 val curPrice = prices[activeSym]
-                
+
                 // 1. Check Stop Loss and Take Profit triggers for all active positions
                 val activePositions = repository.getPositionsListSync()
                 activePositions.forEach { pos ->
@@ -190,210 +237,156 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
-                // 2. Update the active candle on chart
-                if (curPrice != null && _candles.value.isNotEmpty()) {
+                // 2. Update active candle or generate a new candle when time period expires
+                val isMarketOpen = getMarketStatus(activeSym).isOpen
+                if (isMarketOpen && curPrice != null && curPrice > 0.0 && _candles.value.isNotEmpty()) {
                     val list = _candles.value.toMutableList()
                     val lastIdx = list.size - 1
                     val lastCandle = list[lastIdx]
+                    val intervalMs = getTimeframeIntervalMs(_selectedTimeframe.value)
+                    val now = System.currentTimeMillis()
+                    val currentBucket = (now / intervalMs) * intervalMs
+                    val lastBucket = (lastCandle.timestamp / intervalMs) * intervalMs
 
-                    val timeframe = _selectedTimeframe.value
-                    val intervalMs = when (timeframe) {
-                        "5S" -> 5_000L
-                        "15S" -> 15_000L
-                        "30S" -> 30_000L
-                        "1M" -> 60_000L
-                        "5M" -> 300_000L
-                        "15M" -> 900_000L
-                        "1H" -> 3_600_000L
-                        "4H" -> 14_400_000L
-                        "1D" -> 86_400_000L
-                        "1W" -> 604_800_000L
-                        "1Mo" -> 2_592_000_000L
-                        else -> 86_400_000L
-                    }
-
-                    val currentTime = System.currentTimeMillis()
-                    if (currentTime >= lastCandle.timestamp + intervalMs) {
-                        // Create a new candle
-                        val newCandle = com.example.data.model.CandlePoint(
-                            timestamp = lastCandle.timestamp + intervalMs,
+                    if (currentBucket > lastBucket) {
+                        // Current candle has ended! Generate and append a brand-new live candle!
+                        val newCandle = CandlePoint(
+                            timestamp = currentBucket,
                             open = lastCandle.close,
                             high = maxOf(lastCandle.close, curPrice),
                             low = minOf(lastCandle.close, curPrice),
                             close = curPrice,
-                            volume = 0.0 // Start with 0 volume
+                            volume = (1000..5000).random().toDouble()
                         )
                         list.add(newCandle)
                         if (list.size > 100) {
-                            list.removeAt(0) // Keep the list size bounded
+                            list.removeAt(0)
                         }
+                        _candles.value = list
+                        candlesCache["$activeSym-${_selectedTimeframe.value}"] = list
                     } else {
-                        // Update last candle close with the live price
-                        val updatedHigh = maxOf(lastCandle.high, curPrice)
-                        val updatedLow = minOf(lastCandle.low, curPrice)
-                        list[lastIdx] = lastCandle.copy(
-                            close = curPrice,
-                            high = updatedHigh,
-                            low = updatedLow
-                        )
+                        // Still within current candle: update high, low, close
+                        val pctDiff = kotlin.math.abs(curPrice - lastCandle.close) / lastCandle.close
+                        if (pctDiff < 0.15) {
+                            val updatedHigh = maxOf(lastCandle.high, curPrice)
+                            val updatedLow = minOf(lastCandle.low, curPrice)
+                            list[lastIdx] = lastCandle.copy(
+                                close = curPrice,
+                                high = updatedHigh,
+                                low = updatedLow
+                            )
+                            _candles.value = list
+                            candlesCache["$activeSym-${_selectedTimeframe.value}"] = list
+                        }
                     }
-                    _candles.value = list
                 }
             }
         }
     }
+
+    private fun getTimeframeIntervalMs(timeframe: String): Long = when (timeframe) {
+        "5S" -> 5_000L
+        "15S" -> 15_000L
+        "30S" -> 30_000L
+        "1M" -> 60_000L
+        "5M" -> 300_000L
+        "15M" -> 900_000L
+        "1H" -> 3_600_000L
+        "4H" -> 14_400_000L
+        "1D" -> 86_400_000L
+        "1W" -> 604_800_000L
+        else -> 60_000L
+    }
+
+    private fun startOneSecondLiveUpdates() {
+        secondTickerJob?.cancel()
+        secondTickerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1000L) // Silent updates every second
+                try {
+                    repository.tickRealTimePrices()
+                } catch (e: Exception) {
+                    // silent
+                }
+            }
+        }
+    }
+
+    private val candlesCache = mutableMapOf<String, List<CandlePoint>>()
 
     private fun loadBaseCandles(symbol: String, timeframe: String) {
-        if (timeframe == "5S") {
-            // Get 10 candles of 1M, and split each into twelve 5-second candles to make 120 total
-            val base1M = repository.generateHistoricalCandles(symbol, "1M", count = 10)
-            val splitCandles = mutableListOf<com.example.data.model.CandlePoint>()
-            base1M.forEach { candle ->
-                val steps = 12
-                val prices = DoubleArray(steps + 1)
-                prices[0] = candle.open
-                prices[steps] = candle.close
-                for (i in 1 until steps) {
-                    val t = i.toDouble() / steps.toDouble()
-                    val trend = candle.open + (candle.close - candle.open) * t
-                    val range = candle.high - candle.low
-                    val noise = (Math.random() - 0.5) * (range * 0.15)
-                    prices[i] = (trend + noise).coerceIn(candle.low, candle.high)
+        candleJob?.cancel()
+        candleJob = viewModelScope.launch {
+            val cacheKey = "$symbol-$timeframe"
+            _candlesError.value = null
+
+            // If we already have generated/fetched candles for this timeframe in this session,
+            // immediately restore them from memory. This prevents wiping the newly generated live candles.
+            val cached = candlesCache[cacheKey]
+            if (!cached.isNullOrEmpty()) {
+                _candles.value = cached
+                return@launch
+            }
+
+            _isCandlesLoading.value = true
+            try {
+                val realCandles = repository.fetchCandles(symbol, timeframe)
+                if (realCandles.isEmpty()) {
+                    _candlesError.value = "No candlestick data available for $symbol ($timeframe)."
+                } else {
+                    candlesCache[cacheKey] = realCandles
+                    _candles.value = realCandles
                 }
-                for (i in 0 until steps) {
-                    val openVal = prices[i]
-                    val closeVal = prices[i + 1]
-                    val highVal = maxOf(openVal, closeVal) + (candle.high - maxOf(openVal, closeVal)) * (0.2 + 0.4 * Math.random())
-                    val lowVal = minOf(openVal, closeVal) - (minOf(openVal, closeVal) - candle.low) * (0.2 + 0.4 * Math.random())
-                    splitCandles.add(com.example.data.model.CandlePoint(
-                        timestamp = candle.timestamp + (i * 5_000L),
-                        open = openVal,
-                        high = highVal.coerceIn(candle.low, candle.high),
-                        low = lowVal.coerceIn(candle.low, candle.high),
-                        close = closeVal,
-                        volume = candle.volume / 12.0
-                    ))
-                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _candlesError.value = "Unable to load chart feed for $symbol. Check connection and retry."
+            } finally {
+                _isCandlesLoading.value = false
             }
-            _candles.value = splitCandles
-        } else if (timeframe == "15S") {
-            // Get 20 candles of 1M, and split each into four 15-second candles to make 80 total
-            val base1M = repository.generateHistoricalCandles(symbol, "1M", count = 20)
-            val splitCandles = mutableListOf<com.example.data.model.CandlePoint>()
-            base1M.forEach { candle ->
-                val p0 = candle.open
-                val p4 = candle.close
-                val p1 = p0 + (p4 - p0) * 0.25
-                val p2 = p0 + (p4 - p0) * 0.50
-                val p3 = p0 + (p4 - p0) * 0.75
-                
-                // First 15s Candle
-                val high1 = maxOf(p0, p1) + (candle.high - maxOf(p0, p1)) * 0.3
-                val low1 = minOf(p0, p1) - (minOf(p0, p1) - candle.low) * 0.3
-                splitCandles.add(com.example.data.model.CandlePoint(
-                    timestamp = candle.timestamp,
-                    open = p0,
-                    high = high1,
-                    low = low1,
-                    close = p1,
-                    volume = candle.volume / 4.0
-                ))
-                
-                // Second 15s Candle
-                val high2 = maxOf(p1, p2) + (candle.high - maxOf(p1, p2)) * 0.4
-                val low2 = minOf(p1, p2) - (minOf(p1, p2) - candle.low) * 0.4
-                splitCandles.add(com.example.data.model.CandlePoint(
-                    timestamp = candle.timestamp + 15_000L,
-                    open = p1,
-                    high = high2,
-                    low = low2,
-                    close = p2,
-                    volume = candle.volume / 4.0
-                ))
-                
-                // Third 15s Candle
-                val high3 = maxOf(p2, p3) + (candle.high - maxOf(p2, p3)) * 0.5
-                val low3 = minOf(p2, p3) - (minOf(p2, p3) - candle.low) * 0.5
-                splitCandles.add(com.example.data.model.CandlePoint(
-                    timestamp = candle.timestamp + 30_000L,
-                    open = p2,
-                    high = high3,
-                    low = low3,
-                    close = p3,
-                    volume = candle.volume / 4.0
-                ))
-                
-                // Fourth 15s Candle
-                val high4 = maxOf(p3, p4) + (candle.high - maxOf(p3, p4)) * 0.6
-                val low4 = minOf(p3, p4) - (minOf(p3, p4) - candle.low) * 0.6
-                splitCandles.add(com.example.data.model.CandlePoint(
-                    timestamp = candle.timestamp + 45_000L,
-                    open = p3,
-                    high = high4,
-                    low = low4,
-                    close = p4,
-                    volume = candle.volume / 4.0
-                ))
-            }
-            _candles.value = splitCandles
-        } else if (timeframe == "30S") {
-            // Get 40 candles of 1M, and split each into two 30-second candles to make 80 total
-            val base1M = repository.generateHistoricalCandles(symbol, "1M", count = 40)
-            val splitCandles = mutableListOf<com.example.data.model.CandlePoint>()
-            base1M.forEach { candle ->
-                val midPrice = (candle.open + candle.close) / 2.0
-                
-                // First 30s Candle
-                val open1 = candle.open
-                val close1 = midPrice
-                val high1 = maxOf(open1, close1) + (candle.high - maxOf(open1, close1)) * 0.4
-                val low1 = minOf(open1, close1) - (minOf(open1, close1) - candle.low) * 0.4
-                val volume1 = candle.volume / 2.0
-                
-                splitCandles.add(com.example.data.model.CandlePoint(
-                    timestamp = candle.timestamp,
-                    open = open1,
-                    high = high1,
-                    low = low1,
-                    close = close1,
-                    volume = volume1
-                ))
-                
-                // Second 30s Candle
-                val open2 = close1
-                val close2 = candle.close
-                val high2 = maxOf(open2, close2) + (candle.high - maxOf(open2, close2)) * 0.6
-                val low2 = minOf(open2, close2) - (minOf(open2, close2) - candle.low) * 0.6
-                val volume2 = candle.volume / 2.0
-                
-                splitCandles.add(com.example.data.model.CandlePoint(
-                    timestamp = candle.timestamp + 30_000L,
-                    open = open2,
-                    high = high2,
-                    low = low2,
-                    close = close2,
-                    volume = volume2
-                ))
-            }
-            _candles.value = splitCandles
-        } else {
-            val series = repository.generateHistoricalCandles(symbol, timeframe, count = 80)
-            _candles.value = series
         }
     }
 
-    private fun startTickSimulation() {
-        simulatorJob?.cancel()
-        simulatorJob = viewModelScope.launch {
+    fun retryLoadCandles() {
+        val sym = _selectedSymbol.value
+        val tf = _selectedTimeframe.value
+        candlesCache.remove("$sym-$tf")
+        loadBaseCandles(sym, tf)
+    }
+
+    // Silent background sync every 30 seconds
+    fun startPeriodicSync() {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            // Immediate initial fetch to ensure real prices right away
+            try {
+                repository.fetchRealTimePrices()
+                _lastSyncTime.value = System.currentTimeMillis()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+
             while (true) {
+                delay(30_000L) // Exactly 30 seconds
                 try {
                     repository.fetchRealTimePrices()
+                    _lastSyncTime.value = System.currentTimeMillis()
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-                // Always simulate local ticks to keep the chart dynamically moving 24/7
-                repository.simulatePriceTicks()
-                delay(3000) // Poll and simulate every 3 seconds for a smoother live UI
+            }
+        }
+    }
+
+    fun refreshPrices() {
+        viewModelScope.launch {
+            try {
+                _isSyncing.value = true
+                repository.fetchRealTimePrices()
+                _lastSyncTime.value = System.currentTimeMillis()
+            } catch (e: Exception) {
+                // Silent
+            } finally {
+                _isSyncing.value = false
             }
         }
     }
@@ -403,143 +396,153 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
         repository.ensureLivePrice(upper)
         _selectedSymbol.value = upper
         loadBaseCandles(upper, _selectedTimeframe.value)
+        loadNews(upper)
         _crosshairPoint.value = null
     }
 
     fun selectTimeframe(timeframe: String) {
         _selectedTimeframe.value = timeframe
         loadBaseCandles(_selectedSymbol.value, timeframe)
-        _crosshairPoint.value = null
+    }
+
+    fun loadOlderCandles() {
+        val currentCandles = _candles.value
+        if (currentCandles.isEmpty()) return
+        
+        viewModelScope.launch {
+            val symbol = _selectedSymbol.value
+            val timeframe = _selectedTimeframe.value
+            val firstCandle = currentCandles.first()
+            
+            // Generate or fetch older chunk (mocking older intraday data for continuous scroll)
+            val olderChunk = repository.generateHistoricalCandlesEndingAt(
+                symbol = symbol,
+                timeframe = timeframe,
+                endPrice = firstCandle.open,
+                endTime = firstCandle.timestamp,
+                count = 100
+            )
+            
+            // Prepend seamlessly to avoid flickering
+            _candles.value = olderChunk + currentCandles
+        }
+    }
+
+    // Indicator toggles
+    fun toggleSMA() { _showSMA.value = !_showSMA.value }
+    fun toggleEMA() { _showEMA.value = !_showEMA.value }
+    fun toggleRSI() { _showRSI.value = !_showRSI.value }
+    fun toggleUTBot() { _showUTBot.value = !_showUTBot.value }
+
+    fun setDrawingTool(tool: String) {
+        _activeDrawingTool.value = tool
     }
 
     fun setCrosshairPoint(point: CandlePoint?) {
         _crosshairPoint.value = point
     }
 
-    fun toggleSMA() {
-        _showSMA.value = !_showSMA.value
-    }
-
-    fun toggleEMA() {
-        _showEMA.value = !_showEMA.value
-    }
-
-    fun toggleRSI() {
-        _showRSI.value = !_showRSI.value
-    }
-
-    fun toggleUTBot() {
-        _showUTBot.value = !_showUTBot.value
-    }
-
-    fun changeDrawingTool(tool: String) {
-        _activeDrawingTool.value = tool
-    }
-
-    fun addSymbolToWatchlist(symbol: String) {
+    // Watchlist Mutators
+    fun addSymbolToWatchlist(symbol: String, name: String = "", category: String = "Stock") {
         viewModelScope.launch {
-            val upperSym = symbol.uppercase()
-            val exists = repository.getWatchlist().firstOrNull()?.any { it.symbol == upperSym } ?: false
-            if (exists) {
-                _notification.emit("$upperSym is already in your Watchlist")
-                return@launch
+            val added = repository.addWatchlistItem(symbol, name, category)
+            if (added) {
+                _notification.emit("Added $symbol to Watchlist")
+                repository.fetchRealTimePrices()
+            } else {
+                _notification.emit("$symbol already exists in Watchlist")
             }
-            
-            val defaultItem = repository.getDefaultItem(upperSym)
-            val name = defaultItem?.name ?: upperSym
-            val assetType = defaultItem?.assetType ?: when {
-                upperSym.startsWith("NSE:") -> "Stock"
-                upperSym.startsWith("MCX:") -> "Commodity"
-                upperSym.contains("USD") && upperSym.length == 6 -> "Forex"
-                upperSym.endsWith("USD") -> "Crypto"
-                else -> "Stock"
-            }
-            
-            val initialPrice = repository.livePricesFlow.value[upperSym] ?: 100.0
-            repository.addWatchlistItem(upperSym, name, initialPrice, assetType)
-            _notification.emit("Added $upperSym to Watchlist")
         }
     }
 
-    fun setStopLossAndTakeProfit(symbol: String, stopLoss: Double?, takeProfit: Double?) {
-        viewModelScope.launch {
-            repository.updatePositionSLTP(symbol, stopLoss, takeProfit)
-            _notification.emit("Updated SL/TP for $symbol")
-        }
-    }
-
-    // Database Actions wrapped in VM launching
-    fun addCustomTicker(symbol: String, name: String, initialPrice: Double, assetType: String) {
-        viewModelScope.launch {
-            if (symbol.isBlank() || name.isBlank()) {
-                _notification.emit("Symbol and company name cannot be empty")
-                return@launch
-            }
-            repository.addWatchlistItem(symbol.uppercase(), name, initialPrice, assetType)
-            _notification.emit("Added ${symbol.uppercase()} to Watchlist")
-        }
-    }
-
-    fun deleteTicker(symbol: String) {
+    fun removeSymbolFromWatchlist(symbol: String) {
         viewModelScope.launch {
             repository.removeWatchlistItem(symbol)
             _notification.emit("Removed $symbol from Watchlist")
-            // If deleting active symbol, fall back to BTCUSD
-            if (_selectedSymbol.value == symbol) {
-                selectSymbol("BTCUSD")
-            }
         }
     }
 
-    fun recordTrendline(startXRatio: Float, startPrice: Double, endXRatio: Float, endPrice: Double, isHoriz: Boolean) {
+    fun deleteTicker(symbol: String) = removeSymbolFromWatchlist(symbol)
+
+    fun toggleWatchlistFavorite(symbol: String) {
         viewModelScope.launch {
-            val trend = DatabaseTrendline(
+            repository.toggleFavorite(symbol)
+        }
+    }
+
+    // Trendline Mutators
+    fun addTrendline(startPrice: Double, startXRatio: Float = 0f, endPrice: Double, endXRatio: Float = 1f, color: String = "#FF9800", isHorizontal: Boolean = false) {
+        viewModelScope.launch {
+            val trendline = DatabaseTrendline(
                 symbol = _selectedSymbol.value,
                 startXRatio = startXRatio,
                 startPrice = startPrice,
                 endXRatio = endXRatio,
                 endPrice = endPrice,
-                isHorizontal = isHoriz
+                isHorizontal = isHorizontal,
+                colorHex = color
             )
-            repository.addTrendline(trend)
-            _notification.emit("Drawing preserved on ${_selectedSymbol.value}")
+            repository.saveTrendline(trendline)
+            _notification.emit("Trendline plotted on ${_selectedSymbol.value}")
         }
     }
 
-    fun clearAllTrendlines() {
-        viewModelScope.launch {
-            repository.clearTrendlines(_selectedSymbol.value)
-            _notification.emit("Cleared all drawings on ${_selectedSymbol.value}")
-        }
-    }
-
-    fun deleteTrendline(id: Int) {
+    fun deleteTrendline(id: Long) {
         viewModelScope.launch {
             repository.removeTrendline(id)
+            _notification.emit("Trendline deleted")
         }
     }
 
-    fun executePaperTrade(type: String, shares: Double) {
+    // Stop Loss and Take Profit
+    fun updateStopLossTakeProfit(symbol: String, stopLoss: Double?, takeProfit: Double?) {
         viewModelScope.launch {
-            val result = if (type == "BUY") {
-                repository.buyAsset(_selectedSymbol.value, shares)
-            } else {
-                repository.sellAsset(_selectedSymbol.value, shares)
-            }
-            _notification.emit(result)
+            repository.updateStopLossTakeProfit(symbol, stopLoss, takeProfit)
+            _notification.emit("Updated SL/TP rules for $symbol")
+        }
+    }
+
+    fun setStopLossAndTakeProfit(symbol: String, stopLoss: Double?, takeProfit: Double?) = updateStopLossTakeProfit(symbol, stopLoss, takeProfit)
+
+    // Trading Actions
+    fun buyAsset(symbol: String, shares: Double) {
+        viewModelScope.launch {
+            val msg = repository.buyAsset(symbol, shares)
+            _notification.emit(msg)
+        }
+    }
+
+    fun sellAsset(symbol: String, shares: Double) {
+        viewModelScope.launch {
+            val msg = repository.sellAsset(symbol, shares)
+            _notification.emit(msg)
+        }
+    }
+
+    fun executePaperTrade(type: String, shares: Double, optionType: String = "") {
+        val tradeSymbol = if (optionType.isNotEmpty()) "${_selectedSymbol.value}-$optionType" else _selectedSymbol.value
+        if (type.equals("BUY", ignoreCase = true)) {
+            buyAsset(tradeSymbol, shares)
+        } else {
+            sellAsset(tradeSymbol, shares)
         }
     }
 
     fun executeSellDirect(symbol: String, shares: Double) {
+        sellAsset(symbol, shares)
+    }
+
+    private fun loadNews(symbol: String) {
         viewModelScope.launch {
-            val result = repository.sellAsset(symbol, shares)
-            _notification.emit(result)
+            val fetchedNews = repository.fetchNews(symbol = symbol)
+            _news.value = fetchedNews
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        simulatorJob?.cancel()
+        syncJob?.cancel()
+        candleJob?.cancel()
     }
 }
 
@@ -547,7 +550,9 @@ class TradingViewModel(application: Application) : AndroidViewModel(application)
 data class WatchlistItemWithPrice(
     val item: WatchlistItem,
     val price: Double,
-    val isUpTick: Boolean
+    val isUpTick: Boolean,
+    val changeAmount: Double = 0.0,
+    val changePercent: Double = 0.0
 )
 
 data class PositionWithValuation(

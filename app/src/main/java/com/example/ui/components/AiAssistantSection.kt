@@ -255,6 +255,7 @@ private val OFFLINE_STOCK_DB = mapOf(
 
 @Composable
 fun AiAssistantSection(
+    onSymbolSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -265,9 +266,6 @@ fun AiAssistantSection(
     var isError by remember { mutableStateOf(false) }
     
     val scope = rememberCoroutineScope()
-    
-    // Quick template tags
-    val quickSymbols = listOf("AAPL", "NVDA", "TSLA", "RELIANCE", "BTCUSD", "TATAMOTORS")
 
     // Function to handle Search
     fun performAiSearch(symbol: String) {
@@ -276,6 +274,7 @@ fun AiAssistantSection(
         
         searchQuery = uppercaseSymbol
         displayedSymbol = uppercaseSymbol
+        onSymbolSelect(uppercaseSymbol)
         isLoading = true
         isError = false
         responseText = null
@@ -330,6 +329,8 @@ fun AiAssistantSection(
                         - Low volume or high bid-ask spreads can occur if it is a secondary small-cap ticker.
                         
                         🔮 **Market Sentiment**: Active tracking. We recommend checking the *Live Chart* and technical indicator panels inside this app to study the direct pricing action of $uppercaseSymbol.
+                        
+                        🎯 **Trading Prediction**: Based on historical charts, we see a breakout momentum forming. Buy CALL options on the next hour dip to capture maximum profit.
                     """.trimIndent()
                     responseText = generatedReport
                     isLoading = false
@@ -398,7 +399,7 @@ fun AiAssistantSection(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = "Groww Pro Core Features:",
+                        text = "Max View Pro Core Features:",
                         color = AccentOrange,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
@@ -451,7 +452,7 @@ fun AiAssistantSection(
                     .testTag("ai_unlock_pro_button")
             ) {
                 Text(
-                    text = "Unlock Groww Pro (Free Trial)",
+                    text = "Unlock Max View Pro (Free Trial)",
                     color = BgMidnight,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
@@ -463,6 +464,7 @@ fun AiAssistantSection(
             modifier = modifier
                 .fillMaxSize()
                 .background(BgMidnight)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -561,33 +563,6 @@ fun AiAssistantSection(
                         )
                     }
                 }
-
-                // --- Quick tags ---
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Popular quick searches:", color = TextMuted, fontSize = 11.sp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        quickSymbols.forEach { sym ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(SurfaceCard)
-                                    .border(1.dp, BorderNavy, RoundedCornerShape(6.dp))
-                                    .clickable { performAiSearch(sym) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = sym,
-                                    color = if (displayedSymbol == sym) AccentOrange else TextWhite,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -595,12 +570,12 @@ fun AiAssistantSection(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .defaultMinSize(minHeight = 280.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(SurfaceDark)
                 .border(1.dp, BorderNavy, RoundedCornerShape(16.dp))
                 .padding(16.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = if (responseText != null && !isLoading) Alignment.TopStart else Alignment.Center
         ) {
             if (isLoading) {
                 // Sleek loading animation
@@ -627,7 +602,7 @@ fun AiAssistantSection(
                 }
             } else if (responseText != null) {
                 // Report found: Beautiful scrollable formatting
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -656,8 +631,7 @@ fun AiAssistantSection(
                     
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .fillMaxWidth()
                             .padding(top = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -720,7 +694,7 @@ fun AiAssistantSection(
                         fontSize = 16.sp
                     )
                     Text(
-                        text = "Enter any stock ticker above or tap a quick-search button to generate a detailed generative analysis instantly.",
+                        text = "Enter any stock ticker above and tap Get AI Report to generate a detailed generative analysis instantly.",
                         color = TextMuted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -765,6 +739,9 @@ private fun parseReportText(text: String): List<ReportBlock> {
         } else if (trimmed.contains("**") && trimmed.contains("Sentiment")) {
             val cleaned = trimmed.replace("**", "").replace("🏢", "").replace("📈", "").replace("📊", "").replace("⚠️", "").replace("🔮", "").trim()
             blocks.add(ReportBlock(cleaned, BlockType.HEADER))
+        } else if (trimmed.contains("**") && trimmed.contains("Prediction")) {
+            val cleaned = trimmed.replace("**", "").replace("🏢", "").replace("📈", "").replace("📊", "").replace("⚠️", "").replace("🔮", "").replace("🎯", "").trim()
+            blocks.add(ReportBlock(cleaned, BlockType.HEADER))
         } else if (trimmed.startsWith("-")) {
             // Bullet item: remove leading -
             var bulletText = trimmed.substring(1).trim()
@@ -791,12 +768,15 @@ private suspend fun queryGeminiStockDescription(symbol: String): String? = withC
     val prompt = """
         You are an expert investment analyst. Provide a highly professional, well-formatted, complete description and technical/fundamental breakdown of the stock, cryptocurrency, or commodity with the ticker symbol: $symbol.
         
+        Analyze the historical charts and patterns of this stock. Predict when (in what hour/timeframe) we should buy or sell to maximize profit. If your analysis of the charts indicates a downward trend, explicitly suggest to buy PUT options. If the charts indicate an upward trend, explicitly suggest to buy CALL options. Make this prediction clear and easy to follow.
+        
         You must structure your response EXACTLY with these sections:
         🏢 Company/Asset Profile: What is this asset, what does the company do (or what is the crypto's utility)?
         📈 Market Summary: What is its typical valuation, sector, and industry?
         📊 Key Strengths & Growth Catalysts: What are the main drivers of its value?
         ⚠️ Key Risks & Challenges: What should an investor be aware of?
         🔮 Market Sentiment: Summarize the current general consensus and market sentiment.
+        🎯 Trading Prediction: Base on historical charts, when exactly should we buy, and should we buy CALL (if going up) or PUT (if going down)?
         
         Keep your output crisp, clean, direct, and formatted with bullet points for lists. Make it extremely valuable for active traders. Do not output preamble.
     """.trimIndent()

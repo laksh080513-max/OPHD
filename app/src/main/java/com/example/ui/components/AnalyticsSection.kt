@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +30,10 @@ fun AnalyticsSection(
     modifier: Modifier = Modifier
 ) {
     var selectedSymbol by remember { mutableStateOf("BTCUSD") }
-    val symbols = listOf("BTCUSD", "ETHUSD", "AAPL", "TSLA", "MSFT")
+    val defaultSymbols = listOf("BTCUSD", "ETHUSD", "AAPL", "TSLA", "MSFT")
+    var extraSymbols by remember { mutableStateOf(listOf<String>()) }
+    val symbols = defaultSymbols + extraSymbols
+    var searchQuery by remember { mutableStateOf("") }
     
     // Hour simulation slider (9.0f representing 9:00 AM, up to 16.0f representing 4:00 PM)
     var simulatedHour by remember { mutableStateOf(10.5f) } // Default 10:30 AM
@@ -70,14 +75,34 @@ fun AnalyticsSection(
                 hourlyBuyPressure = listOf(70, 60, 40, 32, 50, 72, 85, 92),
                 hourlySellPressure = listOf(30, 40, 60, 68, 50, 28, 15, 8)
             )
-            else -> SymbolAnalytics(
-                peakBuyTime = "11:00 AM - 12:00 PM",
-                lessBuyTime = "02:00 PM - 03:00 PM",
-                peakExplanation = "Enterprise allocation rebalancing and index funds routing execution.",
-                lessExplanation = "Pre-closing volume drain before options expiration sweeps.",
-                hourlyBuyPressure = listOf(60, 75, 85, 48, 38, 42, 58, 68),
-                hourlySellPressure = listOf(40, 25, 15, 52, 62, 58, 42, 32)
-            )
+            else -> {
+                val hash = selectedSymbol.hashCode()
+                val positiveHash = if (hash < 0) -hash else hash
+                val peakHourStart = 9 + (positiveHash % 4) // between 9 and 12
+                val peakHourEnd = peakHourStart + 2
+                val peakTime = String.format("%02d:00 AM - %02d:00 PM", peakHourStart, peakHourEnd)
+                
+                val lessHourStart = 1 + (positiveHash % 3) // between 1 and 3
+                val lessHourEnd = lessHourStart + 1
+                val lessTime = String.format("%02d:00 PM - %02d:00 PM", lessHourStart, lessHourEnd)
+                
+                val baseBuyPower = 50 + (positiveHash % 25) // 50 to 74
+                
+                val hourlyBuy = List(8) { i ->
+                    val offset = ((positiveHash + i) % 15) - 7
+                    (baseBuyPower + offset).coerceIn(10, 90)
+                }
+                val hourlySell = hourlyBuy.map { 100 - it }
+                
+                SymbolAnalytics(
+                    peakBuyTime = peakTime,
+                    lessBuyTime = lessTime,
+                    peakExplanation = "Strong retail concentration and regional liquidity pools matching active exchange hours.",
+                    lessExplanation = "Post-rebalancing dry spell coinciding with regional inter-market clearing breaks.",
+                    hourlyBuyPressure = hourlyBuy,
+                    hourlySellPressure = hourlySell
+                )
+            }
         }
     }
 
@@ -115,27 +140,80 @@ fun AnalyticsSection(
             }
         }
 
-        // Horizontal Symbol Selector
-        ScrollableTabRow(
-            selectedTabIndex = symbols.indexOf(selectedSymbol),
-            containerColor = Color.Transparent,
-            contentColor = AccentOrange,
-            edgePadding = 0.dp,
-            divider = {}
-        ) {
-            symbols.forEachIndexed { index, sym ->
-                Tab(
-                    selected = selectedSymbol == sym,
-                    onClick = { selectedSymbol = sym },
-                    text = {
-                        Text(
-                            text = sym,
-                            fontSize = 12.sp,
-                            fontWeight = if (selectedSymbol == sym) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedSymbol == sym) AccentOrange else TextWhite
+        // Search Bar for symbols
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Search symbol (e.g. RELIANCE, NIFTY)", color = Color.Gray, fontSize = 13.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search icon",
+                    tint = AccentOrange
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear",
+                            tint = Color.Gray
                         )
                     }
-                )
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = SurfaceDark,
+                unfocusedContainerColor = SurfaceDark,
+                focusedBorderColor = AccentOrange,
+                unfocusedBorderColor = BorderNavy,
+                focusedTextColor = TextWhite,
+                unfocusedTextColor = TextWhite
+            ),
+            shape = RoundedCornerShape(12.dp),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onSearch = {
+                    if (searchQuery.isNotBlank()) {
+                        val sym = searchQuery.trim().uppercase()
+                        if (sym !in symbols) {
+                            extraSymbols = extraSymbols + sym
+                        }
+                        selectedSymbol = sym
+                    }
+                }
+            )
+        )
+
+        // Horizontal Symbol Selector
+        key(symbols.size) {
+            val safeSelectedIndex = symbols.indexOf(selectedSymbol).let { if (it == -1) 0 else it }.coerceIn(0, symbols.size - 1)
+            ScrollableTabRow(
+                selectedTabIndex = safeSelectedIndex,
+                containerColor = Color.Transparent,
+                contentColor = AccentOrange,
+                edgePadding = 0.dp,
+                divider = {}
+            ) {
+                symbols.forEachIndexed { index, sym ->
+                    Tab(
+                        selected = selectedSymbol == sym,
+                        onClick = { selectedSymbol = sym },
+                        text = {
+                            Text(
+                                text = sym,
+                                fontSize = 12.sp,
+                                fontWeight = if (selectedSymbol == sym) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selectedSymbol == sym) AccentOrange else TextWhite
+                            )
+                        }
+                    )
+                }
             }
         }
 

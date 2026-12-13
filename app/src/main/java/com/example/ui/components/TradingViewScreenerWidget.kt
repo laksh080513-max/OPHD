@@ -64,6 +64,8 @@ fun TradingViewScreenerWidget(
         </html>
     """.trimIndent()
 
+    val lastHtml = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+
     AndroidView(
         factory = { context ->
             WebView(context).apply {
@@ -84,14 +86,17 @@ fun TradingViewScreenerWidget(
                 }
                 
                 webViewClient = object : WebViewClient() {
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                        return true
+                    }
                     override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
                         val url = request?.url?.toString() ?: ""
                         if (url.contains("/symbols/")) {
                             val segments = url.split("/symbols/")
                             if (segments.size > 1) {
-                                val symbolPart = segments[1].trim('/').split("/")[0]
-                                // symbolPart is like NASDAQ-AAPL or CRYPTO-BTCUSD or just AAPL
-                                val cleanSymbol = symbolPart.replace("-", ":")
+                                val rawPart = segments[1].trim('/').split("/")[0].split("?")[0].split("#")[0]
+                                // symbolPart is like NASDAQ-AAPL or BSE-21STCENMGM or CRYPTO-BTCUSD or just AAPL
+                                val cleanSymbol = rawPart.replace("-", ":")
                                 onSymbolClick?.invoke(cleanSymbol)
                                 return true
                             }
@@ -102,10 +107,15 @@ fun TradingViewScreenerWidget(
                         super.onPageFinished(view, url)
                     }
                 }
+                loadDataWithBaseURL("https://www.tradingview.com/", htmlData, "text/html", "UTF-8", null)
+                lastHtml.value = htmlData
             }
         },
         update = { webView ->
-            webView.loadDataWithBaseURL("https://www.tradingview.com/", htmlData, "text/html", "UTF-8", null)
+            if (lastHtml.value != htmlData) {
+                webView.loadDataWithBaseURL("https://www.tradingview.com/", htmlData, "text/html", "UTF-8", null)
+                lastHtml.value = htmlData
+            }
         },
         modifier = modifier
     )

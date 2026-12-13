@@ -30,7 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CandlePoint
 import com.example.data.model.DatabaseOrder
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import com.example.data.model.formatPrice
+import com.example.data.model.formatPointedChange
+import com.example.data.model.formatCompactNumber
 import com.example.data.model.getCurrencySymbol
 import com.example.data.model.getMarketStatus
 import androidx.compose.ui.geometry.Offset
@@ -187,26 +190,7 @@ fun WatchlistSection(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Search Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search symbols or names...", fontSize = 12.sp, color = TextMuted) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search", tint = TextMuted, modifier = Modifier.size(16.dp)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("search_watchlist_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AccentOrange,
-                    unfocusedBorderColor = BorderNavy,
-                    focusedContainerColor = SurfaceDark,
-                    unfocusedContainerColor = SurfaceDark
-                ),
-                shape = RoundedCornerShape(8.dp)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Watchlist Scroll List
             LazyColumn(
@@ -251,11 +235,25 @@ fun WatchlistSection(
                                 )
                                 
                                 val status = getMarketStatus(wrapper.item.symbol)
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .background(if (status.isOpen) BullGreen else AccentOrange, CircleShape)
-                                )
+                                if (status.isOpen) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .background(BullGreen, CircleShape)
+                                    )
+                                    Text(
+                                        "LIVE",
+                                        fontSize = 8.sp,
+                                        color = BullGreen,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                } else {
+                                    Text(
+                                        "Closed",
+                                        fontSize = 8.sp,
+                                        color = Color.Gray
+                                    )
+                                }
                             }
                             Text(
                                 text = wrapper.item.name,
@@ -270,22 +268,21 @@ fun WatchlistSection(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val tickColor = if (wrapper.isUpTick) BullGreen else BearRed
+                            val tickColor = if (wrapper.changePercent >= 0) BullGreen else BearRed
                             
-                            // Glowing container
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = tickColor.copy(alpha = 0.08f)
-                                ),
-                                border = BorderStroke(0.5.dp, tickColor.copy(alpha = 0.3f)),
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
+                            Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = wrapper.price.formatPrice(wrapper.item.symbol),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = tickColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    fontSize = 13.sp,
+                                    color = TextWhite
+                                )
+                                val pointedText = formatPointedChange(wrapper.item.symbol, wrapper.changeAmount, wrapper.changePercent)
+                                Text(
+                                    text = pointedText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tickColor
                                 )
                             }
 
@@ -318,10 +315,11 @@ fun OrderPlacementSection(
     selectedSymbol: String,
     currentPrice: Double,
     cash: Double,
-    onExecuteOrder: (type: String, shares: Double) -> Unit,
+    onExecuteOrder: (type: String, shares: Double, optionType: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var shareInput by remember { mutableStateOf("1") }
+    var shareInput by remember { mutableStateOf("") }
+    var derivativeType by remember { mutableStateOf("") }
     val shares = shareInput.toDoubleOrNull() ?: 0.0
     val costEstimate = shares * currentPrice
 
@@ -345,7 +343,7 @@ fun OrderPlacementSection(
             ) {
                 Column {
                     Text("ACCOUNT CASH", fontSize = 10.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
-                    Text(cash.formatPrice(selectedSymbol), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = BullGreen)
+                    Text(cash.formatPrice(selectedSymbol), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = BullGreen)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("LIVE PRICE", fontSize = 10.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
@@ -360,7 +358,7 @@ fun OrderPlacementSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Max View Mode:", fontSize = 11.sp, color = TextMuted)
+                Text("Portfolio Mode:", fontSize = 11.sp, color = TextMuted)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(
                         modifier = Modifier
@@ -376,11 +374,55 @@ fun OrderPlacementSection(
                 }
             }
 
+            // Derivative Selection (Equity / Call / Put)
+            androidx.compose.material3.TabRow(
+                selectedTabIndex = when(derivativeType) {
+                    "" -> 0
+                    "CALL" -> 1
+                    else -> 2
+                },
+                containerColor = SurfaceCard,
+                contentColor = TextWhite,
+                indicator = { tabPositions ->
+                    androidx.compose.material3.TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[when(derivativeType) {
+                            "" -> 0
+                            "CALL" -> 1
+                            else -> 2
+                        }]),
+                        color = AccentOrange
+                    )
+                },
+                modifier = Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp))
+            ) {
+                androidx.compose.material3.Tab(
+                    selected = derivativeType == "",
+                    onClick = { derivativeType = "" },
+                    text = { Text("Asset", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    selectedContentColor = AccentOrange,
+                    unselectedContentColor = Color.Gray
+                )
+                androidx.compose.material3.Tab(
+                    selected = derivativeType == "CALL",
+                    onClick = { derivativeType = "CALL" },
+                    text = { Text("Call (Up)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    selectedContentColor = AccentOrange,
+                    unselectedContentColor = Color.Gray
+                )
+                androidx.compose.material3.Tab(
+                    selected = derivativeType == "PUT",
+                    onClick = { derivativeType = "PUT" },
+                    text = { Text("Put (Down)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    selectedContentColor = AccentOrange,
+                    unselectedContentColor = Color.Gray
+                )
+            }
+
             // Shares entry
             OutlinedTextField(
                 value = shareInput,
                 onValueChange = { shareInput = it },
-                label = { Text("Quantity (Shares / Units)") },
+                label = { Text("Quantity (Shares / Contracts)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth().testTag("order_shares_input"),
@@ -410,32 +452,34 @@ fun OrderPlacementSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
-                    onClick = { onExecuteOrder("BUY", shares) },
+                    onClick = { onExecuteOrder("BUY", shares, derivativeType) },
                     colors = ButtonDefaults.buttonColors(containerColor = BullGreen, contentColor = Color.Black),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp)
+                        .height(44.dp)
                         .testTag("buy_button")
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("BUY", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Buy", modifier = Modifier.size(20.dp))
+                        Text(if (derivativeType.isEmpty()) "BUY" else "BUY ${derivativeType}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Buy", modifier = Modifier.size(18.dp))
                     }
                 }
 
                 Button(
-                    onClick = { onExecuteOrder("SELL", shares) },
-                    colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = Color.White),
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = { onExecuteOrder("SELL", shares, derivativeType) },
+                    colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = com.example.ui.theme.TextWhite),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp)
+                        .height(44.dp)
                         .testTag("sell_button")
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("SELL", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Sell", modifier = Modifier.size(20.dp))
+                        Text(if (derivativeType.isEmpty()) "SELL" else "SELL ${derivativeType}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Sell", modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -627,36 +671,21 @@ fun MyPortfolioSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Filled.Home, contentDescription = "Holdings", tint = AccentOrange, modifier = Modifier.size(20.dp))
-                    Text("Portfolio & Holdings", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextWhite)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = if (summary.overallPL >= 0) "+" else "",
-                        color = if (summary.overallPL >= 0) BullGreen else BearRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "$curSym${String.format("%,.2f (%,.2f%%)", summary.overallPL, summary.overallPLPercent)}",
-                        color = if (summary.overallPL >= 0) BullGreen else BearRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Portfolio", tint = AccentOrange, modifier = Modifier.size(20.dp))
+                    Text("Portfolio", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextWhite)
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Stat capsules
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PortfolioStatBox("TOTAL EQUITY", "$curSym${String.format("%,.2f", summary.totalEquity)}", Modifier.weight(1f))
-                PortfolioStatBox("HOLDINGS VALUE", "$curSym${String.format("%,.2f", summary.holdingsValue)}", Modifier.weight(1f))
-                PortfolioStatBox("CASH", "$curSym${String.format("%,.2f", summary.cash)}", Modifier.weight(1f))
+                PortfolioStatBox("TOTAL EQUITY", "∞ Unlimited", Modifier.weight(1f))
+                PortfolioStatBox("HOLDINGS VALUE", "$curSym${summary.holdingsValue.formatCompactNumber()}", Modifier.weight(1f))
+                PortfolioStatBox("CASH", "∞ Paper Funds", Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -676,7 +705,7 @@ fun MyPortfolioSection(
                 Tab(
                     selected = activeTab == "HISTORY",
                     onClick = { activeTab = "HISTORY" },
-                    text = { Text("Max View History (${orderHistory.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    text = { Text("Order History (${orderHistory.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 )
             }
 
@@ -693,7 +722,7 @@ fun MyPortfolioSection(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Filled.Lock, contentDescription = "No position", tint = TextMuted.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
-                            Text("No open positions. Buy assets to start Max View!", color = TextMuted, fontSize = 11.sp)
+                            Text("No open positions. Buy assets to build your portfolio!", color = TextMuted, fontSize = 11.sp)
                         }
                     }
                 } else {

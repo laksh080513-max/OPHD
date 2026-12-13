@@ -1,0 +1,740 @@
+/* Reset & Global Variables */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --bg-midnight: #0B0E14;
+    --surface-dark: #151A22;
+    --surface-card: #1E2530;
+    --accent-orange: #FF9800;
+    --accent-orange-hover: #E68900;
+    --text-white: #FFFFFF;
+    --text-light: #CCCCCC;
+    --text-muted: #888888;
+    --price-up: #4CAF50;
+    --price-down: #F44336;
+    --border-color: #2D3748;
+    --font-sans: 'Space Grotesk', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+}
+
+body {
+    background-color: var(--bg-midnight);
+    color: var(--text-white);
+    font-family: var(--font-sans);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* Header */
+.app-header {
+    background-color: var(--surface-dark);
+    border-bottom: 1px solid var(--border-color);
+    padding: 12px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: 64px;
+}
+
+.logo-container {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logo-icon {
+    color: var(--accent-orange);
+    font-size: 28px !important;
+}
+
+.logo-text h1 {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.logo-text h1 .badge {
+    background-color: var(--accent-orange);
+    color: var(--bg-midnight);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: bold;
+}
+
+.logo-text p {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.sync-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-light);
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--price-up);
+}
+
+.status-dot.pulsing {
+    animation: pulse 1.5s infinite alternate;
+}
+
+@keyframes pulse {
+    0% { transform: scale(0.9); opacity: 0.6; }
+    100% { transform: scale(1.1); opacity: 1; }
+}
+
+.btn-icon {
+    background: none;
+    border: none;
+    color: var(--accent-orange);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border-radius: 4px;
+    transition: background-color 0.2s;
+}
+
+.btn-icon:hover {
+    background-color: rgba(255, 152, 0, 0.1);
+}
+
+/* Layout Container */
+.app-container {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 320px 1fr 340px;
+    overflow: hidden;
+    height: calc(100vh - 100px);
+}
+
+/* Sidebar Watchlist */
+.sidebar {
+    background-color: var(--surface-dark);
+    border-right: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+}
+
+.search-box {
+    padding: 16px;
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.search-box input {
+    width: 100%;
+    background-color: var(--bg-midnight);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px 10px 38px;
+    color: var(--text-white);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.search-box input:focus {
+    border-color: var(--accent-orange);
+}
+
+.search-icon {
+    position: absolute;
+    left: 28px;
+    color: var(--text-muted);
+    font-size: 18px !important;
+}
+
+.clear-icon {
+    position: absolute;
+    right: 28px;
+    color: var(--text-muted);
+    font-size: 18px !important;
+    cursor: pointer;
+}
+
+/* Search Suggestions dropdown */
+.search-results-dropdown {
+    position: absolute;
+    top: 60px;
+    left: 16px;
+    right: 16px;
+    background-color: var(--surface-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    z-index: 100;
+    max-height: 240px;
+    overflow-y: auto;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+.search-result-item {
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.search-result-item:hover {
+    background-color: rgba(255, 152, 0, 0.1);
+}
+
+.search-result-item .sym {
+    color: var(--accent-orange);
+    font-weight: bold;
+    font-size: 13px;
+}
+
+.search-result-item .name {
+    color: var(--text-light);
+    font-size: 11px;
+    display: block;
+}
+
+.search-result-item .price {
+    font-size: 13px;
+    font-family: var(--font-mono);
+}
+
+.market-selector {
+    display: flex;
+    padding: 0 16px 12px 16px;
+    gap: 4px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border-color);
+}
+
+/* Custom scrollbar for market selector */
+.market-selector::-webkit-scrollbar {
+    height: 3px;
+}
+.market-selector::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 3px;
+}
+
+.market-tab {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    border-radius: 6px;
+    white-space: nowrap;
+    transition: all 0.2s;
+}
+
+.market-tab:hover {
+    color: var(--text-white);
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.market-tab.active {
+    color: var(--accent-orange);
+    background-color: rgba(255, 152, 0, 0.15);
+}
+
+.watchlist-container {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.watchlist-list {
+    list-style: none;
+}
+
+.watchlist-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.watchlist-item:hover {
+    background-color: rgba(255, 255, 255, 0.02);
+}
+
+.watchlist-item.active {
+    background-color: rgba(255, 152, 0, 0.05);
+    border-left: 3px solid var(--accent-orange);
+}
+
+.item-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.item-symbol {
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--text-white);
+}
+
+.item-name {
+    font-size: 11px;
+    color: var(--text-muted);
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.item-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+.item-price {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 500;
+    transition: color 0.3s ease;
+}
+
+.item-change {
+    font-size: 11px;
+    font-weight: bold;
+}
+
+/* Red/Green tick glow animations */
+.glow-up {
+    color: var(--price-up) !important;
+    text-shadow: 0 0 8px rgba(76, 175, 80, 0.5);
+}
+
+.glow-down {
+    color: var(--price-down) !important;
+    text-shadow: 0 0 8px rgba(244, 67, 54, 0.5);
+}
+
+/* Main Content Area (Chart) */
+.main-content {
+    display: flex;
+    flex-direction: column;
+    background-color: var(--bg-midnight);
+    padding: 16px;
+    overflow: hidden;
+    border-right: 1px solid var(--border-color);
+}
+
+.chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+    background-color: var(--surface-dark);
+    padding: 12px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+
+.active-asset {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#active-symbol {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--accent-orange);
+}
+
+.asset-details {
+    display: flex;
+    flex-direction: column;
+}
+
+#active-name {
+    font-size: 12px;
+    color: var(--text-light);
+}
+
+.asset-badge {
+    align-self: flex-start;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: var(--text-muted);
+    font-size: 9px;
+    font-weight: bold;
+    padding: 1px 4px;
+    border-radius: 3px;
+    margin-top: 2px;
+    text-transform: uppercase;
+}
+
+.active-price-info {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+#active-price {
+    font-size: 22px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+}
+
+#active-change {
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.timeframe-selector {
+    display: flex;
+    gap: 4px;
+}
+
+.timeframe-btn {
+    background: none;
+    border: 1px solid var(--border-color);
+    color: var(--text-light);
+    padding: 6px 12px;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: all 0.2s;
+}
+
+.timeframe-btn:hover {
+    background-color: rgba(255, 255, 255, 0.03);
+    color: var(--text-white);
+}
+
+.timeframe-btn.active {
+    background-color: var(--accent-orange);
+    color: var(--bg-midnight);
+    border-color: var(--accent-orange);
+}
+
+/* Chart Canvas Container */
+.chart-canvas-container {
+    flex: 1;
+    background-color: var(--surface-dark);
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 16px;
+    min-height: 250px;
+}
+
+#trading-chart {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.crosshair-label {
+    position: absolute;
+    background-color: var(--surface-card);
+    color: var(--text-white);
+    border: 1px solid var(--accent-orange);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    pointer-events: none;
+    display: none;
+    z-index: 10;
+}
+
+/* Trading Ticket Panel */
+.trading-panel {
+    background-color: var(--surface-dark);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 16px;
+}
+
+.panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    padding-bottom: 8px;
+}
+
+.panel-header h3 {
+    font-size: 14px;
+    font-weight: bold;
+    color: var(--text-light);
+}
+
+.cash-balance {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+#portfolio-cash {
+    color: var(--text-white);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    margin-left: 4px;
+}
+
+.trade-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.input-group {
+    flex: 1;
+    min-width: 120px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.input-group label {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.input-group input {
+    background-color: var(--bg-midnight);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--text-white);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    outline: none;
+}
+
+.input-group input:focus {
+    border-color: var(--accent-orange);
+}
+
+.action-buttons {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    flex: 1;
+    min-width: 180px;
+}
+
+.btn {
+    flex: 1;
+    height: 38px;
+    border: none;
+    border-radius: 6px;
+    font-weight: bold;
+    font-size: 13px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.btn:hover {
+    opacity: 0.9;
+}
+
+.btn-buy {
+    background-color: var(--price-up);
+    color: var(--text-white);
+}
+
+.btn-sell {
+    background-color: var(--price-down);
+    color: var(--text-white);
+}
+
+/* Portfolio Panel (Right Sidebar) */
+.portfolio-panel {
+    background-color: var(--surface-dark);
+    border-left: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.tabs-header {
+    display: flex;
+    border-bottom: 1px solid var(--border-color);
+    height: 48px;
+}
+
+.portfolio-tab {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+}
+
+.portfolio-tab:hover {
+    color: var(--text-white);
+}
+
+.portfolio-tab.active {
+    color: var(--accent-orange);
+    border-bottom-color: var(--accent-orange);
+    background-color: rgba(255, 152, 0, 0.02);
+}
+
+.pane-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+}
+
+.pane-content.hidden {
+    display: none;
+}
+
+.table-container {
+    width: 100%;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+th {
+    text-align: left;
+    color: var(--text-muted);
+    font-weight: bold;
+    padding: 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+td {
+    padding: 10px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    vertical-align: middle;
+}
+
+.pos-sym {
+    font-weight: bold;
+    color: var(--accent-orange);
+}
+
+.pos-qty {
+    font-family: var(--font-mono);
+}
+
+.pos-price {
+    font-family: var(--font-mono);
+}
+
+.pl-badge {
+    font-weight: bold;
+    font-family: var(--font-mono);
+    padding: 2px 6px;
+    border-radius: 4px;
+    display: inline-block;
+}
+
+.pl-badge.up {
+    background-color: rgba(76, 175, 80, 0.15);
+    color: var(--price-up);
+}
+
+.pl-badge.down {
+    background-color: rgba(244, 67, 54, 0.15);
+    color: var(--price-down);
+}
+
+/* Order item style */
+.order-type {
+    font-weight: bold;
+    padding: 1px 4px;
+    border-radius: 3px;
+}
+
+.order-type.BUY {
+    background-color: rgba(76, 175, 80, 0.15);
+    color: var(--price-up);
+}
+
+.order-type.SELL {
+    background-color: rgba(244, 67, 54, 0.15);
+    color: var(--price-down);
+}
+
+/* Helper Class */
+.price-up { color: var(--price-up) !important; }
+.price-down { color: var(--price-down) !important; }
+
+/* Footer */
+.app-footer {
+    background-color: var(--surface-dark);
+    border-top: 1px solid var(--border-color);
+    padding: 8px 24px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--bg-midnight);
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--accent-orange);
+}
+
+/* Responsive adjustment */
+@media (max-width: 1024px) {
+    .app-container {
+        grid-template-columns: 260px 1fr;
+    }
+    .portfolio-panel {
+        display: none; /* Hide on small screens, can implement toggle */
+    }
+}

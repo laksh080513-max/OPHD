@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TradeView - Web Terminal</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Google Fonts & Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet">
+</head>
+<body>
+    <header class="app-header">
+        <div class="logo-container">
+            <span class="material-icons-outlined logo-icon">trending_up</span>
+            <div class="logo-text">
+                <h1>TradeView <span class="badge">WEB PRO</span></h1>
+                <p>Interactive Multi-Market Terminal</p>
+            </div>
+        </div>
+        <div class="sync-status">
+            <span class="status-dot pulsing"></span>
+            <span id="sync-text">Loading markets...</span>
+            <button id="refresh-btn" class="btn-icon">
+                <span class="material-icons-outlined">refresh</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="app-container">
+        <!-- Sidebar: Watchlist & Search -->
+        <aside class="sidebar">
+            <div class="search-box">
+                <span class="material-icons-outlined search-icon">search</span>
+                <input type="text" id="search-input" placeholder="Search (e.g. RELIANCE, TSLA, GOLD)">
+                <span class="material-icons-outlined clear-icon" id="clear-search" style="display: none;">close</span>
+            </div>
+
+            <!-- Search Results Suggestions -->
+            <div id="search-results" class="search-results-dropdown" style="display: none;"></div>
+
+            <div class="market-selector">
+                <button class="market-tab active" data-market="all">All</button>
+                <button class="market-tab" data-market="india">IN Stocks</button>
+                <button class="market-tab" data-market="america">US Stocks</button>
+                <button class="market-tab" data-market="crypto">Crypto</button>
+                <button class="market-tab" data-market="forex">Forex</button>
+            </div>
+
+            <div class="watchlist-container">
+                <ul id="watchlist-items" class="watchlist-list">
+                    <!-- Dynamic Watchlist Items -->
+                </ul>
+            </div>
+        </aside>
+
+        <!-- Main Chart Section -->
+        <section class="main-content">
+            <div class="chart-header">
+                <div class="active-asset">
+                    <h2 id="active-symbol">AAPL</h2>
+                    <div class="asset-details">
+                        <span id="active-name">Apple Inc.</span>
+                        <span class="asset-badge" id="active-type">Stock</span>
+                    </div>
+                </div>
+                <div class="active-price-info">
+                    <span id="active-price">$180.25</span>
+                    <span id="active-change" class="price-up">+1.24%</span>
+                </div>
+                <div class="timeframe-selector">
+                    <button class="timeframe-btn" data-tf="1M">1m</button>
+                    <button class="timeframe-btn" data-tf="5M">5m</button>
+                    <button class="timeframe-btn active" data-tf="1H">1h</button>
+                    <button class="timeframe-btn" data-tf="1D">1D</button>
+                    <button class="timeframe-btn" data-tf="1W">1W</button>
+                </div>
+            </div>
+
+            <!-- Interactive Candlestick Chart Canvas -->
+            <div class="chart-canvas-container">
+                <canvas id="trading-chart"></canvas>
+                <div id="chart-crosshair-label-x" class="crosshair-label"></div>
+                <div id="chart-crosshair-label-y" class="crosshair-label"></div>
+            </div>
+
+            <!-- Paper Trading Terminal -->
+            <div class="trading-panel">
+                <div class="panel-header">
+                    <h3>Paper Trading Ticket</h3>
+                    <div class="cash-balance">
+                        <span>Available Cash:</span>
+                        <strong id="portfolio-cash">₹100,000.00</strong>
+                    </div>
+                </div>
+                <div class="trade-form">
+                    <div class="input-group">
+                        <label for="trade-quantity">Shares / Units</label>
+                        <input type="number" id="trade-quantity" value="10" min="0.01" step="any">
+                    </div>
+                    <div class="input-group">
+                        <label for="trade-sl">Stop Loss (Optional)</label>
+                        <input type="number" id="trade-sl" placeholder="None" step="any">
+                    </div>
+                    <div class="input-group">
+                        <label for="trade-tp">Take Profit (Optional)</label>
+                        <input type="number" id="trade-tp" placeholder="None" step="any">
+                    </div>
+                    <div class="action-buttons">
+                        <button id="buy-btn" class="btn btn-buy">BUY</button>
+                        <button id="sell-btn" class="btn btn-sell">SELL</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Pane: Positions & Portfolio -->
+        <section class="portfolio-panel">
+            <div class="tabs-header">
+                <button class="portfolio-tab active" data-pane="positions">Positions</button>
+                <button class="portfolio-tab" data-pane="orders">Orders</button>
+            </div>
+            
+            <div class="pane-content" id="pane-positions">
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Asset</th>
+                                <th>Qty</th>
+                                <th>Entry</th>
+                                <th>Current</th>
+                                <th>P&L</th>
+                            </tr>
+                        </thead>
+                        <tbody id="positions-table-body">
+                            <!-- Positions filled dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="pane-content hidden" id="pane-orders">
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Asset</th>
+                                <th>Type</th>
+                                <th>Qty</th>
+                                <th>Price</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody id="orders-table-body">
+                            <!-- Orders filled dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="app-footer">
+        <p>© 2026 TradeView Interactive Web Terminal. Powered by real-time Yahoo API integrations.</p>
+    </footer>
+
+    <script src="app.js"></script>
+</body>
+</html>
